@@ -1,0 +1,11 @@
+*.key
+*.enc
+*.env
+dist/
+build/
+*.spec
+*.exe
+commands.txt
+encrypter.py
+__pycache__/
+*.pyc

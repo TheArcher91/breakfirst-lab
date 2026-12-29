@@ -1,0 +1,52 @@
+name: Deploy to GCP
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Copy files via SSH
+      uses: appleboy/scp-action@master
+      with:
+        host: ${{ secrets.HOST }}
+        username: aritra
+        key: ${{ secrets.VPS_SSH_KEY }}
+        port: 22
+        source: "."
+        target: "/home/aritra/auth_api"
+
+    - name: Setup and Run Server
+      uses: appleboy/ssh-action@master
+      with:
+        host: ${{ secrets.HOST }}
+        username: aritra
+        key: ${{ secrets.VPS_SSH_KEY }}
+        port: 22
+        script: |
+          cd /home/aritra/auth_api
+
+          # 0. Load secrets from the server. Stop here, with the old process still running, if they are missing
+          test -s /home/aritra/auth_api.env || { echo "auth_api.env is missing"; exit 1; }
+          set -a
+          . /home/aritra/auth_api.env
+          set +a
+
+          # 1. Install dependencies
+          sudo apt-get update
+          sudo apt-get install -y python3-pip psmisc
+          pip3 install -r requirements.txt --break-system-packages
+
+          # 2. Kill only the process holding Port 5000
+          sudo fuser -k 5000/tcp || true
+
+          # 3. Start Gunicorn bound to localhost, appending logs and trusting Nginx forwarded IPs
+          nohup python3 -m gunicorn -w 1 -b 127.0.0.1:5000 --forwarded-allow-ips="127.0.0.1" --access-logfile - app:app < /dev/null >> server.log 2>&1 &
+
+          # 4. Validate before reloading Nginx so smart lock routing stays safe
+          sudo nginx -t && sudo systemctl reload nginx
